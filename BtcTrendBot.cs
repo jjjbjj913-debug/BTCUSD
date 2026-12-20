@@ -70,6 +70,14 @@ namespace cAlgo.Robots
         private DateTime _day;
         private int _consecLosses;
         private int _pauseLeft;
+        private string _dailyTrend = "LOADING";
+        private string _lastSignal = "WAITING";
+        private double _lastEntryPrice;
+        private DateTime _lastSignalTime;
+        private const string DashboardObject = "Goldfinch_BTCUSD_Dashboard";
+        private const string BreakoutHighObject = "Goldfinch_Breakout_High";
+        private const string BreakoutLowObject = "Goldfinch_Breakout_Low";
+        private const string StopLossObject = "Goldfinch_Active_Stop";
 
         protected override void OnStart()
         {
@@ -79,6 +87,7 @@ namespace cAlgo.Robots
             _day = Server.Time.Date;
             _dayStartEquity = Account.Equity;
             Positions.Closed += OnPositionClosed;
+            UpdateDashboard();
         }
 
         private void OnPositionClosed(PositionClosedEventArgs args)
@@ -100,6 +109,12 @@ namespace cAlgo.Robots
             {
                 _consecLosses = 0;
             }
+        }
+
+        protected override void OnTick()
+        {
+            UpdateDashboard();
+            UpdateStopLossLine();
         }
 
         protected override void OnBar()
@@ -137,6 +152,7 @@ namespace cAlgo.Robots
             double dailyClose = _daily.ClosePrices[d];
             double dailyEma = _dailyEma.Result[d];
             if (double.IsNaN(dailyEma)) return;
+            _dailyTrend = dailyClose > dailyEma ? "BULLISH" : dailyClose < dailyEma ? "BEARISH" : "FLAT";
 
             double hh = double.MinValue, ll = double.MaxValue;
             for (int i = last - BreakoutBars; i < last; i++)
@@ -144,6 +160,9 @@ namespace cAlgo.Robots
                 hh = Math.Max(hh, Bars.HighPrices[i]);
                 ll = Math.Min(ll, Bars.LowPrices[i]);
             }
+
+            Chart.DrawHorizontalLine(BreakoutHighObject, hh, Color.DodgerBlue);
+            Chart.DrawHorizontalLine(BreakoutLowObject, ll, Color.Orange);
 
             if (close > hh && dailyClose > dailyEma)
                 Open(TradeType.Buy, atr);
@@ -175,12 +194,67 @@ namespace cAlgo.Robots
             if (!res.IsSuccessful) { Print("Order failed: {0}", res.Error); return; }
 
             double sl = side == TradeType.Buy ? entry - slDist : entry + slDist;
+            _lastSignal = side == TradeType.Buy ? "BUY" : "SELL";
+            _lastEntryPrice = res.Position.EntryPrice;
+            _lastSignalTime = Server.Time;
+            Chart.DrawText("Goldfinch_Entry_" + Server.Time.Ticks, _lastSignal, Bars.OpenTimes.LastValue, entry, side == TradeType.Buy ? Color.Lime : Color.Red);
             var m = res.Position.ModifyStopLossPrice(sl);
             if (!m.IsSuccessful)
             {
                 Print("Could not set stop loss, closing position for safety.");
                 ClosePosition(res.Position);
             }
+        }
+
+
+        private void UpdateStopLossLine()
+        {
+            var positions = Positions.FindAll(BotLabel, SymbolName);
+            var position = positions.FirstOrDefault();
+            if (position == null || position.StopLoss == null)
+            {
+                Chart.RemoveObject(StopLossObject);
+                return;
+            }
+
+            Chart.DrawHorizontalLine(StopLossObject, position.StopLoss.Value, Color.Red);
+        }
+
+        private void UpdateDashboard()
+        {
+            var positions = Positions.FindAll(BotLabel, SymbolName);
+            var position = positions.FirstOrDefault();
+            double atr = _atr != null && _atr.Result.Count > 0 ? _atr.Result.LastValue : 0;
+            double atrPct = atr > 0 && Symbol.Bid > 0 ? atr / Symbol.Bid * 100.0 : 0;
+            double floating = positions.Sum(p => p.NetProfit);
+            bool dailyLimitHit = _dayStartEquity > 0 &&
+                Account.Equity <= _dayStartEquity * (1 - MaxDailyLossPercent / 100.0);
+            string state = dailyLimitHit ? "DAILY LOSS LIMIT" :
+                _pauseLeft > 0 ? "PAUSED (" + _pauseLeft + " bars)" :
+                position != null ? "POSITION OPEN" : "SCANNING";
+
+            string positionText = position == null ? "NONE" :
+                position.TradeType + " @ " + position.EntryPrice.ToString("F" + Symbol.Digits);
+            string stopText = position == null || position.StopLoss == null ? "--" :
+                position.StopLoss.Value.ToString("F" + Symbol.Digits);
+            string signalText = _lastSignal == "WAITING" ? "WAITING" :
+                _lastSignal + " @ " + _lastEntryPrice.ToString("F" + Symbol.Digits);
+
+            string dashboard =
+                "GOLDFINCH | BTCUSD\\n" +
+                "BOT: " + state + "\\n" +
+                "TREND: " + _dailyTrend + "   SIGNAL: " + signalText + "\\n" +
+                "POSITION: " + positionText + "\\n" +
+                "STOP LOSS: " + stopText + "\\n" +
+                "ATR: " + atr.ToString("F" + Symbol.Digits) + " (" + atrPct.ToString("F2") + "%)\\n" +
+                "SPREAD: " + (Symbol.Ask - Symbol.Bid).ToString("F" + Symbol.Digits) + "\\n" +
+                "BALANCE: " + Account.Balance.ToString("F2") + "   EQUITY: " + Account.Equity.ToString("F2") + "\\n" +
+                "FLOATING P/L: " + floating.ToString("F2") + "   OPEN: " + positions.Length;
+
+            var panel = Chart.DrawStaticText(DashboardObject, dashboard,
+                VerticalAlignment.Top, HorizontalAlignment.Left, Color.White);
+            panel.FontSize = 10;
+            panel.IsBold = true;
         }
 
         // Chandelier-style trailing stop: follows the best price since entry, never moves backwards
