@@ -1,0 +1,36 @@
+name: Build BTCUSD cTrader cBot
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'BtcTrendBot.cs'
+      - 'BtcTrendBot.csproj'
+      - '.github/workflows/build-btcusd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+      - name: Restore
+        run: dotnet restore BtcTrendBot.csproj
+      - name: Build cTrader algo
+        run: dotnet build BtcTrendBot.csproj --configuration Release --no-restore
+      - name: Verify compiled cBot
+        run: |
+          find . -type f -name '*.algo' -print
+          test "$(find . -type f -name '*.algo' | wc -l)" -ge 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BTCUSD-BtcTrendBot-algo
+          path: '**/*.algo'
+          if-no-files-found: error
+          retention-days: 30
