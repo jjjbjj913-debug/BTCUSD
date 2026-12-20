@@ -241,14 +241,14 @@ namespace cAlgo.Robots
                 _lastSignal + " @ " + _lastEntryPrice.ToString("F" + Symbol.Digits);
 
             string dashboard =
-                "GOLDFINCH | BTCUSD\\n" +
-                "BOT: " + state + "\\n" +
-                "TREND: " + _dailyTrend + "   SIGNAL: " + signalText + "\\n" +
-                "POSITION: " + positionText + "\\n" +
-                "STOP LOSS: " + stopText + "\\n" +
-                "ATR: " + atr.ToString("F" + Symbol.Digits) + " (" + atrPct.ToString("F2") + "%)\\n" +
-                "SPREAD: " + (Symbol.Ask - Symbol.Bid).ToString("F" + Symbol.Digits) + "\\n" +
-                "BALANCE: " + Account.Balance.ToString("F2") + "   EQUITY: " + Account.Equity.ToString("F2") + "\\n" +
+                "GOLDFINCH | BTCUSD\n" +
+                "BOT: " + state + "\n" +
+                "TREND: " + _dailyTrend + "   SIGNAL: " + signalText + "\n" +
+                "POSITION: " + positionText + "\n" +
+                "STOP LOSS: " + stopText + "\n" +
+                "ATR: " + atr.ToString("F" + Symbol.Digits) + " (" + atrPct.ToString("F2") + "%)\n" +
+                "SPREAD: " + (Symbol.Ask - Symbol.Bid).ToString("F" + Symbol.Digits) + "\n" +
+                "BALANCE: " + Account.Balance.ToString("F2") + "   EQUITY: " + Account.Equity.ToString("F2") + "\n" +
                 "FLOATING P/L: " + floating.ToString("F2") + "   OPEN: " + positions.Length;
 
             var panel = Chart.DrawStaticText(DashboardObject, dashboard,
