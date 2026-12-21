@@ -1,50 +1,100 @@
-name: Build Winlator Android
+name: Build BTCUSD Winlator Android
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths: ['.github/workflows/build-winlator.yml']
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Winlator source
+      - name: Checkout Winlator engine source
         uses: actions/checkout@v4
         with:
           repository: brunodev85/winlator-app
+          ref: main
           submodules: recursive
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Set separate Android package identity
+
+      - name: Customize BTCUSD app identity
+        shell: bash
         run: |
+          set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          p = Path('app/build.gradle')
-          s = p.read_text()
+          gradle = Path('app/build.gradle')
+          s = gradle.read_text()
           assert "applicationId 'com.winlator'" in s
-          p.write_text(s.replace("applicationId 'com.winlator'", "applicationId 'com.btcusd.winlator'"))
-          p = Path('app/src/main/AndroidManifest.xml')
-          s = p.read_text()
+          s = s.replace("applicationId 'com.winlator'", "applicationId 'com.btcusd.winlator'")
+          gradle.write_text(s)
+
+          manifest = Path('app/src/main/AndroidManifest.xml')
+          s = manifest.read_text()
           assert 'com.winlator.FileProvider' in s
-          p.write_text(s.replace('com.winlator.FileProvider', 'com.btcusd.winlator.FileProvider'))
+          s = s.replace('com.winlator.FileProvider', 'com.btcusd.winlator.FileProvider')
+          manifest.write_text(s)
+
+          strings = Path('app/src/main/res/values/strings.xml')
+          s = strings.read_text()
+          assert '<string name="app_name">Winlator</string>' in s
+          s = s.replace('<string name="app_name">Winlator</string>',
+                        '<string name="app_name">BTCUSD Winlator</string>')
+          strings.write_text(s)
           PY
-      - name: Bundle MetaTrader 5 installer
+
+      - name: Download and validate official MetaTrader 5 installer
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p app/src/main/assets/mt5
-          curl --fail --location --retry 3 https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe -o app/src/main/assets/mt5/mt5setup.exe
-          test "$(head -c 2 app/src/main/assets/mt5/mt5setup.exe)" = MZ
-      - name: Build debug APK
-        run: bash gradlew assembleDebug --stacktrace
-      - name: Upload APK
+          curl --fail --location --retry 4 --retry-all-errors \
+            https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe \
+            -o app/src/main/assets/mt5/mt5setup.exe
+          test "$(head -c 2 app/src/main/assets/mt5/mt5setup.exe)" = "MZ"
+          test "$(stat -c%s app/src/main/assets/mt5/mt5setup.exe)" -gt 1000000
+          sha256sum app/src/main/assets/mt5/mt5setup.exe
+
+      - name: Build APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash gradlew --no-daemon clean assembleDebug --stacktrace
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          mkdir -p dist
+          cp "$APK" dist/BTCUSD-Winlator.apk
+
+      - name: Verify APK package, signature, alignment and bundled installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="dist/BTCUSD-Winlator.apk"
+          SDK="$ANDROID_HOME/build-tools/35.0.0"
+          "$SDK/apksigner" verify --verbose --print-certs "$APK"
+          "$SDK/zipalign" -c -v 4 "$APK"
+          "$SDK/aapt" dump badging "$APK" | tee dist/package-info.txt
+          grep -q "package: name='com.btcusd.winlator'" dist/package-info.txt
+          unzip -l "$APK" | grep -q 'assets/mt5/mt5setup.exe'
+          unzip -p "$APK" assets/mt5/mt5setup.exe | head -c 2 | grep -q 'MZ'
+          sha256sum "$APK"
+
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Winlator-debug
-          path: '**/build/outputs/apk/debug/*.apk'
+          name: BTCUSD-Winlator-APK
+          path: dist/BTCUSD-Winlator.apk
           if-no-files-found: error
