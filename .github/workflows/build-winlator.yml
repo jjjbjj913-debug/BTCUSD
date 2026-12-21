@@ -1,6 +1,9 @@
 name: Build Winlator Android
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-winlator.yml']
 jobs:
   build:
     runs-on: ubuntu-latest
