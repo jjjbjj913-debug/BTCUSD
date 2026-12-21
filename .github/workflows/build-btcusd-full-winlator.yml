@@ -42,19 +42,12 @@ jobs:
           from pathlib import Path
           p = Path("app/build.gradle")
           s = p.read_text()
-          old = '''        standard {
-                    dimension "version"
-                    applicationId "com.winlator.mali"
-                    resValue "string", "app_name", "Winlator Mali"
-                }'''
-          new = '''        standard {
-                    dimension "version"
-                    applicationId "com.btcusd.winlator"
-                    resValue "string", "app_name", "BTCUSD Winlator"
-                }'''
-          if old not in s:
+          import re
+          pattern = r'(standard\\s*\\{\\s*dimension\\s+"version"\\s*applicationId\\s+")[^"]+("\\s*resValue\\s+"string",\\s*"app_name",\\s*")[^"]+(")'
+          patched, count = re.subn(pattern, r'\\1com.btcusd.winlator\\2BTCUSD Winlator\\3', s, count=1)
+          if count != 1:
               raise SystemExit("Could not safely locate standard flavor block; refusing to patch.")
-          p.write_text(s.replace(old, new, 1))
+          p.write_text(patched)
           gp = Path("gradle.properties")
           if gp.exists():
               gp.write_text(gp.read_text().replace("-Xmx8192m", "-Xmx5g"))
