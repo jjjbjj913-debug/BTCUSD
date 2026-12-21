@@ -1,0 +1,88 @@
+name: Build BTCUSD Full Winlator (Mali)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-btcusd-full-winlator.yml'
+      - 'android-shell/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout BTCUSD
+        uses: actions/checkout@v4
+
+      - name: Checkout Mali-capable Winlator engine
+        run: |
+          git clone --depth 1 --branch bionic-mali-1.2 --recurse-submodules \
+            https://github.com/GunaCharanTeja/WinlatorMali.git winlator-engine
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;35.0.0 ndk;29.0.14206865 cmake;3.22.1'
+
+      - name: Brand the standard ARM64 build
+        working-directory: winlator-engine
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          s = p.read_text()
+          old = '''        standard {
+                    dimension "version"
+                    applicationId "com.winlator.mali"
+                    resValue "string", "app_name", "Winlator Mali"
+                }'''
+          new = '''        standard {
+                    dimension "version"
+                    applicationId "com.btcusd.winlator"
+                    resValue "string", "app_name", "BTCUSD Winlator"
+                }'''
+          if old not in s:
+              raise SystemExit("Could not safely locate standard flavor block; refusing to patch.")
+          p.write_text(s.replace(old, new, 1))
+          gp = Path("gradle.properties")
+          if gp.exists():
+              gp.write_text(gp.read_text().replace("-Xmx8192m", "-Xmx5g"))
+          PY
+
+      - name: Build full Mali Winlator APK
+        working-directory: winlator-engine
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 assembleStandardRelease
+          APK="app/build/outputs/apk/standard/release/app-standard-release.apk"
+          test -s "$APK"
+          mkdir -p ../dist
+          cp "$APK" ../dist/BTCUSD-Winlator-Mali-ARM64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../dist/BTCUSD-Winlator-Mali-ARM64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 ../dist/BTCUSD-Winlator-Mali-ARM64.apk
+          sha256sum ../dist/BTCUSD-Winlator-Mali-ARM64.apk | tee ../dist/SHA256SUMS.txt
+          ls -lh ../dist
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BTCUSD-Winlator-Mali-ARM64
+          path: |
+            dist/BTCUSD-Winlator-Mali-ARM64.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 90
