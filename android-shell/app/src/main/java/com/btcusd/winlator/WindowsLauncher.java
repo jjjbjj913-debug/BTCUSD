@@ -58,6 +58,8 @@ public final class WindowsLauncher {
                 env.put("BOX64_LOG", "0");
                 env.put("WINEDEBUG", "-all");
                 builder.redirectErrorStream(true);
+                builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(prefix, "winlator.log")));
+                env.put("WINEARCH", "win64");
                 Process process = builder.start();
                 int exit = process.waitFor();
                 callback.complete(exit, exit == 0 ? "Process completed" : "Process exited with code " + exit);
