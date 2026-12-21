@@ -13,6 +13,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.zip.GZIPInputStream;
@@ -98,6 +99,10 @@ public final class RuntimeManager {
             deleteTree(staging);
             throw new IOException("Runtime archive must contain bin/box64 and wine/bin/wine64");
         }
+        if (!isElfMachine(stagedBox64, 183) || !isElfMachine(stagedWine, 62)) {
+            deleteTree(staging);
+            throw new IOException("Wrong CPU architecture: Box64 must be ARM64 ELF and Wine must be x86_64 ELF");
+        }
         deleteTree(runtimeDir);
         if (!staging.renameTo(runtimeDir)) {
             deleteTree(staging);
@@ -109,6 +114,22 @@ public final class RuntimeManager {
         if (wine32.exists()) makeExecutable(wine32);
         File boot = getWineBoot();
         if (boot.exists()) makeExecutable(boot);
+    }
+
+    private static boolean isElfMachine(File file, int expectedMachine) {
+        try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+            if (input.length() < 20 || input.read() != 0x7f || input.read() != 'E' ||
+                input.read() != 'L' || input.read() != 'F') return false;
+            int elfClass = input.read();
+            int dataEncoding = input.read();
+            if (elfClass != 2 || dataEncoding != 1) return false;
+            input.seek(18);
+            int low = input.read();
+            int high = input.read();
+            return low >= 0 && high >= 0 && ((high << 8) | low) == expectedMachine;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static void makeExecutable(File file) {
