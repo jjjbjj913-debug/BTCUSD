@@ -1,4 +1,4 @@
-name: Build XAUUSD Scalper cTrader cBot
+name: Build XAUUSD Scalper cTrader cBot (standalone)
 
 on:
   push:
