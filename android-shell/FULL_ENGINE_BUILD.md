@@ -1,0 +1,1 @@
+The complete Mali-capable Winlator engine is built by `.github/workflows/build-btcusd-full-winlator.yml`. The earlier Java shell remains a separate prototype and is not the engine.
