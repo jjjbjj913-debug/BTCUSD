@@ -22,6 +22,19 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Set separate Android package identity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/build.gradle')
+          s = p.read_text()
+          assert "applicationId 'com.winlator'" in s
+          p.write_text(s.replace("applicationId 'com.winlator'", "applicationId 'com.btcusd.winlator'"))
+          p = Path('app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          assert 'com.winlator.FileProvider' in s
+          p.write_text(s.replace('com.winlator.FileProvider', 'com.btcusd.winlator.FileProvider'))
+          PY
       - name: Build debug APK
         run: bash gradlew assembleDebug --stacktrace
       - name: Upload APK
