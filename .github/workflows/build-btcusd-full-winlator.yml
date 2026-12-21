@@ -43,8 +43,8 @@ jobs:
           p = Path("app/build.gradle")
           s = p.read_text()
           import re
-          pattern = r'(standard\\s*\\{\\s*dimension\\s+"version"\\s*applicationId\\s+")[^"]+("\\s*resValue\\s+"string",\\s*"app_name",\\s*")[^"]+(")'
-          patched, count = re.subn(pattern, r'\\1com.btcusd.winlator\\2BTCUSD Winlator\\3', s, count=1)
+          pattern = r'(standard\s*\{\s*dimension\s+"version"\s*applicationId\s+")[^"]+("\s*resValue\s+"string",\s*"app_name",\s*")[^"]+(")'
+          patched, count = re.subn(pattern, r'\1com.btcusd.winlator\2BTCUSD Winlator\3', s, count=1)
           if count != 1:
               raise SystemExit("Could not safely locate standard flavor block; refusing to patch.")
           p.write_text(patched)
