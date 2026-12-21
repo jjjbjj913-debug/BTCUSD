@@ -19,11 +19,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Build native APK
         run: |
+          set -euo pipefail
           cd android-shell
           gradle --no-daemon assembleDebug
           mkdir -p ../dist
@@ -33,5 +37,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BTCUSD-Winlator-Native-APK
-          path: dist/BTCUSD-Winlator-Native.apk
+          path: android-shell/dist/BTCUSD-Winlator-Native.apk
           if-no-files-found: error
