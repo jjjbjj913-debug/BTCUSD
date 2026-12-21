@@ -35,6 +35,11 @@ jobs:
           assert 'com.winlator.FileProvider' in s
           p.write_text(s.replace('com.winlator.FileProvider', 'com.btcusd.winlator.FileProvider'))
           PY
+      - name: Bundle MetaTrader 5 installer
+        run: |
+          mkdir -p app/src/main/assets/mt5
+          curl --fail --location --retry 3 https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe -o app/src/main/assets/mt5/mt5setup.exe
+          test "$(head -c 2 app/src/main/assets/mt5/mt5setup.exe)" = MZ
       - name: Build debug APK
         run: bash gradlew assembleDebug --stacktrace
       - name: Upload APK
