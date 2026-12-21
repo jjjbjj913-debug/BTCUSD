@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AlgoBuild>true</AlgoBuild>
+    <AlgoPublish>false</AlgoPublish>
+    <IncludeSource>true</IncludeSource>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>XAUUSDScalper</AssemblyName>
+    <RootNamespace>XAUUSDScalper</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="XAUUSDScalper.cs" />
+    <PackageReference Include="cTrader.Automate" Version="1.*" />
+  </ItemGroup>
+</Project>
