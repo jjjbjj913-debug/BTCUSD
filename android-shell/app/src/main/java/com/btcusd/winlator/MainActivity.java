@@ -207,6 +207,7 @@ public class MainActivity extends Activity {
                 }
             }, "btc-runtime-install").start();
         } else if (requestCode == PICK_EXE) {
+            try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
             selectedExe = uri;
             exeLabel.setText("Selected: " + uri.getLastPathSegment());
             report("Executable selected. Initialize the container before running it.");
