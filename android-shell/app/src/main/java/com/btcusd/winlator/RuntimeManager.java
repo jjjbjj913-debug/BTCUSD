@@ -13,6 +13,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.zip.GZIPInputStream;
 
 public final class RuntimeManager {
@@ -68,6 +70,14 @@ public final class RuntimeManager {
                 }
                 if (entry.isDirectory()) {
                     if (!target.mkdirs() && !target.isDirectory()) throw new IOException("Cannot create " + name);
+                } else if (entry.isSymbolicLink()) {
+                    String linkName = entry.getLinkName();
+                    if (linkName == null || linkName.startsWith("/")) throw new IOException("Unsafe symbolic link");
+                    Path linkTarget = target.getParentFile().toPath().resolve(linkName).normalize();
+                    if (!linkTarget.startsWith(staging.toPath().normalize())) throw new IOException("Symbolic link escapes runtime directory");
+                    File parent = target.getParentFile();
+                    if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create link parent");
+                    Files.createSymbolicLink(target.toPath(), target.getParentFile().toPath().relativize(linkTarget));
                 } else if (entry.isFile()) {
                     File parent = target.getParentFile();
                     if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create runtime folder");
