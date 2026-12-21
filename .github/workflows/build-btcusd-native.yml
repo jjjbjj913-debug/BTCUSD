@@ -30,10 +30,10 @@ jobs:
           set -euo pipefail
           cd android-shell
           gradle --no-daemon assembleDebug
-          mkdir -p ../dist
-          cp app/build/outputs/apk/debug/app-debug.apk ../dist/BTCUSD-Winlator-Native.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../dist/BTCUSD-Winlator-Native.apk
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 ../dist/BTCUSD-Winlator-Native.apk
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/BTCUSD-Winlator-Native.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/BTCUSD-Winlator-Native.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 dist/BTCUSD-Winlator-Native.apk
       - uses: actions/upload-artifact@v4
         with:
           name: BTCUSD-Winlator-Native-APK
