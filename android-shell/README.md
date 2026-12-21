@@ -22,7 +22,7 @@ The app currently accepts a TAR, TAR.GZ, or TAR.XZ archive with this layout:
     wine/lib/                     # Wine guest libraries
     wine/...
 
-The archive must contain ARM64 Android Box64 and a Wine build prepared for Box64. A generic desktop Linux Wine build is not compatible. The app checks for the two primary executables but cannot prove that all ABI, linker, library, or Wine-prefix requirements are satisfied.
+The archive must contain Box64 compiled for Android/ARM64 and an x86_64 Wine build compiled for Android/Bionic and prepared to run under that Box64 build. A generic desktop Linux/glibc Wine build is not compatible: Box64's Android build is not a general x86_64 Linux emulator. The importer validates ELF CPU architecture, but it cannot validate every Android linker dependency. The app checks for the two primary executables but cannot prove that all ABI, linker, library, or Wine-prefix requirements are satisfied.
 
 ## Important limitations
 
