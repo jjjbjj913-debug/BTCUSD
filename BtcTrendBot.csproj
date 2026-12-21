@@ -13,7 +13,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="BtcTrendBot.cs" />
-    <Compile Include="XAUUSDScalper.cs" />
     <PackageReference Include="cTrader.Automate" Version="1.*" />
   </ItemGroup>
 </Project>
