@@ -1,0 +1,20 @@
+name: Build LowRiskStable
+on:
+  push:
+    branches: [goldfinch-low-risk-stable]
+    paths: ['LowRiskStable/**', '.github/workflows/build-low-risk.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+      - run: dotnet build LowRiskStable/LowRiskStable.csproj -c Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LowRiskStable-algo
+          path: LowRiskStable/bin/Release/**/*.algo
+          if-no-files-found: error
