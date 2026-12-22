@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="cTrader.Automate" Version="1.*-*" />
+    <Compile Include="../UsIndexOrbBot.cs" Link="UsIndexOrbBot.cs" />
   </ItemGroup>
 </Project>
