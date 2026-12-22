@@ -1,0 +1,30 @@
+name: Build US Index ORB cTrader algo
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "UsIndexOrbBot.cs"
+      - "UsIndexOrbBot/**"
+      - ".github/workflows/build-usindex-orb.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET 6
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "6.0.x"
+      - name: Build US Index ORB algo
+        run: dotnet build UsIndexOrbBot/UsIndexOrbBot.csproj --configuration Release
+      - name: Upload compiled algo
+        uses: actions/upload-artifact@v4
+        with:
+          name: UsIndexOrbBot-algo
+          path: |
+            UsIndexOrbBot/bin/Release/net6.0/*.algo
+            UsIndexOrbBot/bin/Release/net8.0/*.dll
+          if-no-files-found: error
+          retention-days: 30
