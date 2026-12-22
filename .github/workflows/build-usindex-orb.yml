@@ -6,6 +6,7 @@ on:
     paths:
       - "UsIndexOrbBot.cs"
       - "UsIndexOrbBot/**"
+      - "UsIndexOrbBot/UsIndexOrbBot.csproj"
       - ".github/workflows/build-usindex-orb.yml"
 
 jobs:
