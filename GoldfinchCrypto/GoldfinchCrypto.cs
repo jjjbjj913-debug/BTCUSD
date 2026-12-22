@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using cAlgo.API;
 using cAlgo.API.Internals;
 
@@ -16,9 +17,33 @@ namespace cAlgo.Robots
         [Parameter("Take profit (pips)", DefaultValue = 400, MinValue = 1)]
         public double TakeProfitPips { get; set; }
 
+        [Parameter("Swing confirmation bars", DefaultValue = 3, MinValue = 2, MaxValue = 8)]
+        public int SwingBars { get; set; }
+
+        [Parameter("Structure lookback bars", DefaultValue = 120, MinValue = 40, MaxValue = 500)]
+        public int StructureLookback { get; set; }
+
+        [Parameter("Fib zone start", DefaultValue = 0.50, MinValue = 0.382, MaxValue = 0.618, Step = 0.001)]
+        public double FibStart { get; set; }
+
+        [Parameter("Fib zone end", DefaultValue = 0.618, MinValue = 0.50, MaxValue = 0.786, Step = 0.001)]
+        public double FibEnd { get; set; }
+
         private const string BotLabel = "GOLDFINCH_CRYPTO";
         private readonly string[] _symbols = { "BTCUSD", "ETHUSD" };
-        private double _startingEquity;
+        private readonly Dictionary<string, DateTime> _lastProcessedBar = new Dictionary<string, DateTime>();
+
+        private struct SwingPoint
+        {
+            public int Index;
+            public double Price;
+
+            public SwingPoint(int index, double price)
+            {
+                Index = index;
+                Price = price;
+            }
+        }
 
         protected override void OnStart()
         {
@@ -29,9 +54,16 @@ namespace cAlgo.Robots
                 return;
             }
 
-            _startingEquity = Account.Equity;
+            if (FibStart >= FibEnd)
+            {
+                Print("Invalid Fibonacci zone: Fib zone start must be below Fib zone end.");
+                Stop();
+                return;
+            }
+
             Timer.Start(5);
-            Print("Goldfinch Crypto started in demo mode. Scanning BTCUSD and ETHUSD every 5 seconds.");
+            Print("Goldfinch Sniper started in DEMO. Scanning BTCUSD and ETHUSD on M5.");
+            Print("Entry rules: confirmed HH/HL or LH/LL, then Fibonacci retracement and candle confirmation.");
         }
 
         protected override void OnTimer()
@@ -43,13 +75,15 @@ namespace cAlgo.Robots
                 return;
             }
 
-            // One open Goldfinch position at a time, across both markets.
+            // Keep one Goldfinch position open at a time across both markets.
             if (Positions.FindAll(BotLabel).Length > 0)
                 return;
 
             string bestSymbol = null;
             TradeType bestDirection = TradeType.Buy;
             double bestScore = 0;
+            double bestStopLoss = StopLossPips;
+            double bestTakeProfit = TakeProfitPips;
 
             foreach (var symbolName in _symbols)
             {
@@ -61,31 +95,26 @@ namespace cAlgo.Robots
                 }
 
                 var bars = MarketData.GetBars(TimeFrame.Minute5, symbolName);
-                if (bars == null || bars.Count < 60)
+                if (bars == null || bars.Count < StructureLookback / 2)
                     continue;
 
-                var fast = Ema(bars, 20);
-                var slow = Ema(bars, 50);
-                var rsi = Rsi(bars, 14);
-                if (double.IsNaN(fast) || double.IsNaN(slow) || double.IsNaN(rsi))
+                int closed = bars.Count - 2;
+                DateTime closedBarTime = bars.OpenTimes[closed];
+                DateTime previousProcessed;
+                if (_lastProcessedBar.TryGetValue(symbolName, out previousProcessed) &&
+                    previousProcessed == closedBarTime)
                     continue;
 
-                // Require trend alignment and momentum confirmation.
-                double score = 0;
+                // Mark this candle as processed before evaluating it. A rejected order will
+                // not be resubmitted every five seconds on the same candle.
+                _lastProcessedBar[symbolName] = closedBarTime;
+
                 TradeType direction;
-
-                if (fast > slow && rsi >= 52 && rsi <= 68)
+                double score;
+                string setup;
+                if (!TryGetSniperSignal(bars, closed, out direction, out score, out setup))
                 {
-                    direction = TradeType.Buy;
-                    score = Math.Min(100, 60 + (rsi - 52) * 2.5 + Math.Min(15, (fast / slow - 1) * 10000));
-                }
-                else if (fast < slow && rsi >= 32 && rsi <= 48)
-                {
-                    direction = TradeType.Sell;
-                    score = Math.Min(100, 60 + (48 - rsi) * 2.5 + Math.Min(15, (slow / fast - 1) * 10000));
-                }
-                else
-                {
+                    Print("{0} WAIT — no confirmed structure + Fibonacci entry.", symbolName);
                     continue;
                 }
 
@@ -95,72 +124,182 @@ namespace cAlgo.Robots
                     bestSymbol = symbolName;
                     bestDirection = direction;
                 }
+
+                Print("{0} {1} sniper setup confirmed | {2} | score={3:F1}",
+                    symbolName, direction, setup, score);
             }
 
-            // Weak setups are deliberately ignored.
-            if (bestSymbol == null || bestScore < 70)
-            {
-                Print("WAIT — no sufficiently strong BTCUSD/ETHUSD setup.");
+            if (bestSymbol == null)
                 return;
-            }
 
             var selected = Symbols.GetSymbol(bestSymbol);
-            var volume = selected.NormalizeVolumeInUnits(selected.QuantityToVolumeInUnits(StakeLots), RoundingMode.Down);
+            double rawVolume = selected.QuantityToVolumeInUnits(StakeLots);
+            double volume = selected.NormalizeVolumeInUnits(rawVolume, RoundingMode.Down);
 
             if (volume < selected.VolumeInUnitsMin)
             {
-                Print("WAIT — stake is below the minimum volume for {0}.", bestSymbol);
+                Print("ORDER SKIPPED: {0} requested volume {1} is below broker minimum {2}.",
+                    bestSymbol, volume, selected.VolumeInUnitsMin);
                 return;
             }
 
-            var result = ExecuteMarketOrder(bestDirection, bestSymbol, volume, BotLabel, StopLossPips, TakeProfitPips);
+            if (volume > selected.VolumeInUnitsMax)
+                volume = selected.VolumeInUnitsMax;
+
+            Print("SNIPER ENTRY: {0} {1}; volume={2}; SL={3} pips; TP={4} pips.",
+                bestDirection, bestSymbol, volume, StopLossPips, TakeProfitPips);
+
+            var result = ExecuteMarketOrder(bestDirection, bestSymbol, volume, BotLabel,
+                StopLossPips, TakeProfitPips);
 
             if (result.IsSuccessful)
-                Print("Goldfinch demo {0} {1}; score={2:F1}; volume={3}.", bestDirection, bestSymbol, bestScore, volume);
+                Print("ORDER ACCEPTED: {0} {1}; position ID={2}.",
+                    bestDirection, bestSymbol, result.Position.Id);
             else
-                Print("Order rejected for {0}: {1}", bestSymbol, result.Error);
+                Print("ORDER REJECTED: {0} {1}; broker error={2}. No same-candle retry.",
+                    bestDirection, bestSymbol, result.Error);
         }
 
-        private double Ema(Bars bars, int period)
+        private bool TryGetSniperSignal(Bars bars, int closed, out TradeType direction,
+            out double score, out string setup)
         {
-            if (bars.Count < period + 2)
-                return double.NaN;
+            direction = TradeType.Buy;
+            score = 0;
+            setup = string.Empty;
 
-            double alpha = 2.0 / (period + 1);
-            double value = bars.ClosePrices[bars.Count - period - 1];
+            var highs = FindLastTwoPivots(bars, closed, true);
+            var lows = FindLastTwoPivots(bars, closed, false);
+            if (highs.Count < 2 || lows.Count < 2)
+                return false;
 
-            for (int i = bars.Count - period; i < bars.Count; i++)
-                value = bars.ClosePrices[i] * alpha + value * (1 - alpha);
+            SwingPoint latestHigh = highs[0];
+            SwingPoint previousHigh = highs[1];
+            SwingPoint latestLow = lows[0];
+            SwingPoint previousLow = lows[1];
 
-            return value;
-        }
+            double candleOpen = bars.OpenPrices[closed];
+            double candleHigh = bars.HighPrices[closed];
+            double candleLow = bars.LowPrices[closed];
+            double candleClose = bars.ClosePrices[closed];
+            double previousClose = bars.ClosePrices[closed - 1];
 
-        private double Rsi(Bars bars, int period)
-        {
-            if (bars.Count < period + 2)
-                return double.NaN;
+            // Bullish structure: two rising swing highs (HH) and two rising swing lows (HL).
+            // The latest HL must precede the latest HH, defining the impulse leg.
+            bool bullishStructure =
+                latestHigh.Price > previousHigh.Price &&
+                latestLow.Price > previousLow.Price &&
+                latestLow.Index < latestHigh.Index;
 
-            double gains = 0;
-            double losses = 0;
-
-            for (int i = bars.Count - period; i < bars.Count; i++)
+            if (bullishStructure)
             {
-                double change = bars.ClosePrices[i] - bars.ClosePrices[i - 1];
-                if (change > 0) gains += change;
-                else losses -= change;
+                double impulse = latestHigh.Price - latestLow.Price;
+                if (impulse > 0)
+                {
+                    double fibShallow = latestHigh.Price - impulse * FibStart;
+                    double fibDeep = latestHigh.Price - impulse * FibEnd;
+                    double zoneLow = Math.Min(fibShallow, fibDeep);
+                    double zoneHigh = Math.Max(fibShallow, fibDeep);
+
+                    bool touchedZone = candleLow <= zoneHigh && candleHigh >= zoneLow;
+                    bool heldAboveInvalidation = candleClose >= zoneLow;
+                    bool bullishConfirmation = candleClose > candleOpen && candleClose > previousClose;
+
+                    if (touchedZone && heldAboveInvalidation && bullishConfirmation)
+                    {
+                        direction = TradeType.Buy;
+                        score = FibScore(candleClose, zoneLow, zoneHigh);
+                        setup = string.Format("HH/HL bullish structure; Fib {0:F3}-{1:F3}",
+                            FibStart, FibEnd);
+                        return true;
+                    }
+                }
             }
 
-            if (losses == 0)
-                return 100;
+            // Bearish mirror: two falling swing highs (LH) and two falling swing lows (LL).
+            // The latest LH must precede the latest LL, defining the downward impulse leg.
+            bool bearishStructure =
+                latestHigh.Price < previousHigh.Price &&
+                latestLow.Price < previousLow.Price &&
+                latestHigh.Index < latestLow.Index;
 
-            double rs = (gains / period) / (losses / period);
-            return 100 - 100 / (1 + rs);
+            if (bearishStructure)
+            {
+                double impulse = latestHigh.Price - latestLow.Price;
+                if (impulse > 0)
+                {
+                    double fibShallow = latestLow.Price + impulse * FibStart;
+                    double fibDeep = latestLow.Price + impulse * FibEnd;
+                    double zoneLow = Math.Min(fibShallow, fibDeep);
+                    double zoneHigh = Math.Max(fibShallow, fibDeep);
+
+                    bool touchedZone = candleHigh >= zoneLow && candleLow <= zoneHigh;
+                    bool heldBelowInvalidation = candleClose <= zoneHigh;
+                    bool bearishConfirmation = candleClose < candleOpen && candleClose < previousClose;
+
+                    if (touchedZone && heldBelowInvalidation && bearishConfirmation)
+                    {
+                        direction = TradeType.Sell;
+                        score = FibScore(candleClose, zoneLow, zoneHigh);
+                        setup = string.Format("LH/LL bearish structure; Fib {0:F3}-{1:F3}",
+                            FibStart, FibEnd);
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // Returns [latest, previous] confirmed pivot points.
+        private List<SwingPoint> FindLastTwoPivots(Bars bars, int closed, bool isHigh)
+        {
+            var result = new List<SwingPoint>(2);
+            int right = SwingBars;
+            int left = SwingBars;
+            int earliest = Math.Max(left, closed - StructureLookback);
+            int latestCandidate = closed - right;
+
+            for (int i = latestCandidate; i >= earliest; i--)
+            {
+                double candidate = isHigh ? bars.HighPrices[i] : bars.LowPrices[i];
+                bool pivot = true;
+
+                for (int j = i - left; j <= i + right; j++)
+                {
+                    if (j == i)
+                        continue;
+
+                    double other = isHigh ? bars.HighPrices[j] : bars.LowPrices[j];
+                    if (isHigh ? candidate <= other : candidate >= other)
+                    {
+                        pivot = false;
+                        break;
+                    }
+                }
+
+                if (pivot)
+                {
+                    result.Add(new SwingPoint(i, candidate));
+                    if (result.Count == 2)
+                        break;
+                }
+            }
+
+            return result;
+        }
+
+        private double FibScore(double close, double zoneLow, double zoneHigh)
+        {
+            double midpoint = (zoneLow + zoneHigh) / 2.0;
+            double halfWidth = Math.Max((zoneHigh - zoneLow) / 2.0, 0.00000001);
+            double distance = Math.Abs(close - midpoint) / halfWidth;
+            return 85.0 + Math.Max(0, 10.0 * (1.0 - Math.Min(1.0, distance)));
         }
 
         protected override void OnStop()
         {
             Timer.Stop();
-            Print("Goldfinch Crypto stopped. Existing positions are not force-closed.");
+            Print("Goldfinch Sniper stopped. Existing positions are not force-closed.");
         }
     }
 }
