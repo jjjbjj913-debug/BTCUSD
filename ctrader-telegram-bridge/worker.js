@@ -33,8 +33,9 @@ async function sendMessage(env, chatId, text) {
 }
 
 async function notifyOwner(env, text) {
-  if (!env.TELEGRAM_CHAT_ID) throw new Error("TELEGRAM_CHAT_ID is not configured");
-  return sendMessage(env, env.TELEGRAM_CHAT_ID, text);
+  const chatId = env.TELEGRAM_CHAT_ID || await env.BRIDGE_STATE.get("telegram:owner_chat_id");
+  if (!chatId) throw new Error("Telegram owner chat is not registered; send /start to the bot first");
+  return sendMessage(env, chatId, text);
 }
 
 async function handleTelegramUpdate(request, env) {
