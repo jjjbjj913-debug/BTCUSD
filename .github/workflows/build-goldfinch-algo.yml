@@ -1,0 +1,29 @@
+name: Build Goldfinch cTrader algo
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "GoldfinchCrypto/**"
+      - ".github/workflows/build-goldfinch-algo.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build cTrader algo
+        run: dotnet build GoldfinchCrypto/GoldfinchCrypto.csproj --configuration Release
+      - name: Upload compiled algo
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoldfinchCrypto-algo
+          path: |
+            GoldfinchCrypto/bin/Release/net8.0/*.algo
+            GoldfinchCrypto/bin/Release/net8.0/*.dll
+          if-no-files-found: error
+          retention-days: 30
