@@ -146,18 +146,51 @@ namespace cAlgo.Robots
             if (volume > selected.VolumeInUnitsMax)
                 volume = selected.VolumeInUnitsMax;
 
-            Print("SNIPER ENTRY: {0} {1}; volume={2}; SL={3} pips; TP={4} pips.",
-                bestDirection, bestSymbol, volume, StopLossPips, TakeProfitPips);
+            double actualLots = selected.VolumeInUnitsToQuantity(volume);
+            Print("SNIPER ENTRY: {0} {1}; requested={2:F2} lots; normalized={3} units ({4:F4} lots); min={5} max={6}; SL={7} pips; TP={8} pips.",
+                bestDirection, bestSymbol, StakeLots, volume, actualLots,
+                selected.VolumeInUnitsMin, selected.VolumeInUnitsMax, StopLossPips, TakeProfitPips);
 
-            var result = ExecuteMarketOrder(bestDirection, bestSymbol, volume, BotLabel,
-                StopLossPips, TakeProfitPips);
+            // First submit the market order without attached protection. Some broker
+            // symbol configurations reject an otherwise valid market order when SL/TP
+            // are attached to the initial request. Protection is applied immediately
+            // after fill; if that fails, close the position rather than leave it naked.
+            var result = ExecuteMarketOrder(bestDirection, bestSymbol, volume, BotLabel);
 
-            if (result.IsSuccessful)
-                Print("ORDER ACCEPTED: {0} {1}; position ID={2}.",
-                    bestDirection, bestSymbol, result.Position.Id);
+            if (result.IsSuccessful && result.Position != null)
+            {
+                var position = result.Position;
+                double slPrice = bestDirection == TradeType.Buy
+                    ? position.EntryPrice - StopLossPips * selected.PipSize
+                    : position.EntryPrice + StopLossPips * selected.PipSize;
+                double tpPrice = bestDirection == TradeType.Buy
+                    ? position.EntryPrice + TakeProfitPips * selected.PipSize
+                    : position.EntryPrice - TakeProfitPips * selected.PipSize;
+
+                var protection = ModifyPosition(position, slPrice, tpPrice, ProtectionType.Absolute);
+                if (protection.IsSuccessful)
+                {
+                    Print("ORDER ACCEPTED + PROTECTED: {0} {1}; position ID={2}; volume={3} units ({4:F4} lots); SL={5}; TP={6}.",
+                        bestDirection, bestSymbol, position.Id, position.VolumeInUnits, actualLots,
+                        slPrice, tpPrice);
+                }
+                else
+                {
+                    Print("PROTECTION FAILED: {0} {1}; error={2}. Closing position immediately to avoid an unprotected trade.",
+                        bestDirection, bestSymbol, protection.Error);
+                    var closeResult = ClosePosition(position);
+                    if (closeResult.IsSuccessful)
+                        Print("SAFETY CLOSE SUCCESS: position {0} closed.", position.Id);
+                    else
+                        Print("CRITICAL: SAFETY CLOSE FAILED for position {0}; broker error={1}. MANUAL ACTION REQUIRED.",
+                            position.Id, closeResult.Error);
+                }
+            }
             else
-                Print("ORDER REJECTED: {0} {1}; broker error={2}. No same-candle retry.",
-                    bestDirection, bestSymbol, result.Error);
+            {
+                Print("MARKET ORDER REJECTED: {0} {1}; units={2}; broker error={3}. No same-candle retry.",
+                    bestDirection, bestSymbol, volume, result.Error);
+            }
         }
 
         private bool TryGetSniperSignal(Bars bars, int closed, out TradeType direction,
