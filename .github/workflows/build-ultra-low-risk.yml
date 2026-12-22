@@ -1,0 +1,20 @@
+name: Build UltraLowRisk
+on:
+  push:
+    branches: [goldfinch-ultra-low-risk]
+    paths: ['UltraLowRisk/**', '.github/workflows/build-ultra-low-risk.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+      - run: dotnet build UltraLowRisk/UltraLowRisk.csproj --configuration Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraLowRisk-algo
+          path: UltraLowRisk/bin/Release/**/*.algo
+          if-no-files-found: error
