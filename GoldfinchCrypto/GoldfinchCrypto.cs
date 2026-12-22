@@ -17,6 +17,12 @@ namespace cAlgo.Robots
         [Parameter("Take profit (pips)", DefaultValue = 400, MinValue = 1)]
         public double TakeProfitPips { get; set; }
 
+        [Parameter("Break-even trigger (pips)", DefaultValue = 250, MinValue = 1)]
+        public double BreakEvenTriggerPips { get; set; }
+
+        [Parameter("Break-even extra (pips)", DefaultValue = 2, MinValue = 0)]
+        public double BreakEvenExtraPips { get; set; }
+
         [Parameter("Swing confirmation bars", DefaultValue = 3, MinValue = 2, MaxValue = 8)]
         public int SwingBars { get; set; }
 
@@ -74,6 +80,9 @@ namespace cAlgo.Robots
                 Stop();
                 return;
             }
+
+            // Manage open trades before scanning for another entry.
+            ManageBreakEven();
 
             // Keep one Goldfinch position open at a time across both markets.
             if (Positions.FindAll(BotLabel).Length > 0)
@@ -190,6 +199,45 @@ namespace cAlgo.Robots
             {
                 Print("MARKET ORDER REJECTED: {0} {1}; units={2}; broker error={3}. No same-candle retry.",
                     bestDirection, bestSymbol, volume, result.Error);
+            }
+        }
+
+
+        private void ManageBreakEven()
+        {
+            foreach (var position in Positions.FindAll(BotLabel))
+            {
+                var symbol = Symbols.GetSymbol(position.SymbolName);
+                if (symbol == null)
+                    continue;
+
+                if (position.Pips < BreakEvenTriggerPips)
+                    continue;
+
+                double offset = BreakEvenExtraPips * symbol.PipSize;
+                double breakEvenStop = position.TradeType == TradeType.Buy
+                    ? position.EntryPrice + offset
+                    : position.EntryPrice - offset;
+
+                // Never loosen an existing stop. Move it only in the profitable direction.
+                bool improvesStop = !position.StopLoss.HasValue ||
+                    (position.TradeType == TradeType.Buy
+                        ? breakEvenStop > position.StopLoss.Value
+                        : breakEvenStop < position.StopLoss.Value);
+
+                if (!improvesStop)
+                    continue;
+
+                var modify = ModifyPosition(position, breakEvenStop,
+                    position.TakeProfit, ProtectionType.Absolute);
+
+                if (modify.IsSuccessful)
+                    Print("BREAK-EVEN PROTECTION SET: {0} {1}; profit={2:F1} pips; SL moved to {3}; TP retained at {4}.",
+                        position.TradeType, position.SymbolName, position.Pips,
+                        breakEvenStop, position.TakeProfit.HasValue ? position.TakeProfit.Value.ToString() : "none");
+                else
+                    Print("BREAK-EVEN UPDATE FAILED: {0} {1}; error={2}. Existing SL/TP left unchanged.",
+                        position.TradeType, position.SymbolName, modify.Error);
             }
         }
 
