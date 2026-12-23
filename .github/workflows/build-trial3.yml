@@ -1,0 +1,20 @@
+name: Build trial3 cTrader cBot
+on:
+  push:
+    branches: [trial3-ctrader]
+    paths: ['Trial3/**', '.github/workflows/build-trial3.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+      - run: dotnet build Trial3/Trial3.csproj --configuration Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial3-algo
+          path: Trial3/bin/Release/**/*.algo
+          if-no-files-found: error
